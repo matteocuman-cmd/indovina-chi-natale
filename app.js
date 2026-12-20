@@ -143,7 +143,8 @@ function broadcast(withRoster) {
 const onlineIds = () => new Set([...conns.values()].filter(Boolean));
 
 // ---------- conduttore: gioco ----------
-function startGame() {
+function startGame(newRoom) {
+  if (newRoom) { closeRoom(); H.code = newCode(); }
   const pool = H.ph.map((f, i) => i).filter(i => H.ph[i].on && H.ph[i].t.trim());
   H.game = { deck: shuffle(pool).slice(0, H.n || pool.length), i: -1, phase: "lobby", votes: {}, scores: {}, ans: [] };
   H.view = "board"; saveH(); openRoom(); broadcast(); keepAwake();
@@ -206,6 +207,14 @@ function connectHost() {
 }
 function onHost(d) {
   if (!d || typeof d !== "object") return;
+  if (d.type === "closed") {
+    clearTimeout(gT); clearTimeout(ui.jt);
+    ui.joinErr = "Il conduttore ha chiuso la partita " + P.code + ". Grazie per aver giocato! Per giocare ancora inserisci il nuovo codice.";
+    P.code = ""; P.me = null; P.roster = []; saveP(); pst = null;
+    mode = "home"; LS.set(MODE_KEY, mode); history.replaceState(null, "", location.pathname);
+    try { gconn && gconn.close(); } catch {} try { gpeer && gpeer.destroy(); } catch {} gconn = null; gpeer = null; ui.online = false; ui.paddle = null; ui.solo = false;
+    render(); return;
+  }
   if (d.type === "roster" && Array.isArray(d.roster)) { P.roster = d.roster.map(cleanP).filter(Boolean); if (P.me && !pp(P.me)) P.me = null; saveP(); }
   if (d.type === "state") {
     const prevI = pst && pst.i;
@@ -237,7 +246,8 @@ function home() {
     ${ui.joinErr ? `<div class="jerr rise" role="alert">${esc(ui.joinErr)}</div>` : ""}
     <button class="go wide" data-act="join">Entra</button></div>
   <div class="panel stack"><h2>Organizzi tu?</h2><p class="s">Prepara giocatori, foto e indizi, poi apri la partita su questo dispositivo: meglio un tablet o un telefono collegato alla TV.</p>
-    <button class="red wide" data-act="host">${H.game && H.game.phase !== "end" ? "Torna alla partita che conduci (" + esc(H.code) + ")" : "Sono il conduttore"}</button></div>
+    <button class="red wide" data-act="host">${H.game ? "Torna alla partita che conduci (" + esc(H.code) + ")" : "Crea una partita"}</button>
+    ${H.game ? `<button class="ghost wide" style="color:var(--red)" data-act="newfromhome">Crea una partita nuova, con codice nuovo</button>` : ""}</div>
   <div class="panel"><h2>Installala sul telefono</h2>
     ${deferredInstall ? `<button class="green wide" data-act="install" style="margin:8px 0">Installa l'app</button>` : ""}
     <p class="s">iPhone: in Safari tocca Condividi, poi «Aggiungi alla schermata Home». Android: in Chrome apri il menu ⋮ e scegli «Installa app» o «Aggiungi a schermata Home».</p></div>`;
@@ -332,9 +342,9 @@ function hostBoard() {
   if (g.phase === "end") {
     const r = H.roster.slice().sort((a, b) => (g.scores[b.id] || 0) - (g.scores[a.id] || 0)), w = r[0];
     const t = topOf(g.scores, H.roster);
-    main = winBlock(t, t.length > 1 ? "Vincono la partita" : "Vince la partita", pts(g.scores[t[0]?.id])) + `<div class="row"><button class="go" data-act="restart">Nuova partita</button><button class="ghost" data-act="setup">Cambia giocatori o indizi</button></div>`;
+    main = winBlock(t, t.length > 1 ? "Vincono la partita" : "Vince la partita", pts(g.scores[t[0]?.id])) + `<div class="row"><button class="go" data-act="restart">Rigioca con lo stesso codice</button><button class="red" data-act="closegame">${ui.closeAsk ? "Sicuro? Tocca di nuovo" : "Chiudi la partita"}</button><button class="ghost" data-act="setup">Cambia giocatori o indizi</button></div>`;
   }
-  app.innerHTML = `<div class="top"><button class="ghost small" data-act="home">Esci</button><b>Stai conducendo la partita ${esc(H.code)}</b><span></span></div>
+  app.innerHTML = `<div class="top"><button class="ghost small" data-act="home">Esci</button><b>Stai conducendo la partita ${esc(H.code)}</b><button class="${ui.closeAsk ? "red" : "ghost"} small" data-act="closegame">${ui.closeAsk ? "Sicuro? Tocca di nuovo" : "Chiudi partita"}</button></div>
   <div class="board"><div>${main}</div>
     <div><div class="panel center"><p class="s" style="margin:0">Codice partita</p><div class="code">${esc(H.code)}</div><div class="qr">${qrSvg(link)}</div><p class="s" style="word-break:break-all">${esc(link)}</p>
       <p class="status"><span class="dot${ui.online ? " on" : ""}"></span>${esc(ui.status)} · ${on.size} telefoni collegati</p></div>
@@ -433,7 +443,18 @@ app.addEventListener("click", async e => {
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
       a.download = "indovina-chi-preparazione.json"; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return;
     }
-    case "start": case "restart": startGame(); break;
+    case "start": startGame(true); break;
+    case "newfromhome": mode = "host"; LS.set(MODE_KEY, mode); H.view = "setup"; H.game = null; closeRoom(); break;
+    case "restart": startGame(false); break;
+    case "closegame": {
+      if (!ui.closeAsk) { ui.closeAsk = true; break; }
+      ui.closeAsk = false;
+      for (const [c] of conns) { try { c.open && c.send({ type: "closed" }); } catch {} }
+      const old = H.code;
+      setTimeout(closeRoom, 600);
+      H.game = null; H.view = "setup"; H.code = newCode(); mode = "home"; LS.set(MODE_KEY, mode);
+      ui.joinErr = "Hai chiuso la partita " + old + ". Puoi crearne una nuova con un codice nuovo, o entrare in un'altra."; break;
+    }
     case "board": H.view = "board"; openRoom(); break;
     case "setup": H.view = "setup"; break;
     case "endgame": H.game.phase = "end"; broadcast(); break;
