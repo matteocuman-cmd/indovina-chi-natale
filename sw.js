@@ -1,5 +1,5 @@
 // Cache dell'app per aprirla anche senza rete (la partita in diretta richiede comunque internet).
-const V = "icn-v2";
+const V = "icn-v3";
 const FILES = ["./", "index.html", "app.js", "frasi.js", "vendor/peerjs.min.js", "vendor/qrcode.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

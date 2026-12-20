@@ -10,6 +10,8 @@ const LS = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { console.warn(e); return false; } }
 };
+const SHORT = ["Erano solo 4 lettere, riprova!", "Quattro lettere, non una di più e non una di meno. Riprova!", "Anche le renne sanno contare fino a 4. Riprova!"];
+const NOTFOUND = ["Codice «%» sconosciuto: nemmeno Babbo Natale lo trova sulla sua lista. Riprova!", "Ehi, la partita «%» non esiste nemmeno al Polo Nord! Controlla il codice e riprova.", "Gli elfi hanno cercato ovunque, ma la partita «%» non c'è. Riprova!"];
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -132,6 +134,7 @@ function stateFor(me, c) {
   }
   if (g && me) s.mine = g.votes[me] || null;
   if (g && g.phase === "reveal") { s.ans = g.ans; s.votes = g.votes; }
+  if (g) s.recv = g.recv || {};
   return s;
 }
 function broadcast(withRoster) {
@@ -161,6 +164,7 @@ function reveal(ans) {
   const m = Math.max(0, ...Object.values(cnt)); ans = m ? Object.keys(cnt).filter(k => cnt[k] === m) : [];
   g.ans = ans;
   Object.entries(g.votes).forEach(([who, v]) => { if (ans.includes(v)) g.scores[who] = (g.scores[who] || 0) + 1; });
+  g.recv = g.recv || {}; Object.entries(cnt).forEach(([who, n]) => g.recv[who] = (g.recv[who] || 0) + n);
   g.phase = "reveal"; saveH(); broadcast();
 }
 let lock = null;
@@ -177,11 +181,20 @@ function joinRoom() {
     gpeer.on("disconnected", () => { try { gpeer.reconnect(); } catch {} });
     gpeer.on("error", e => {
       ui.online = false;
-      ui.status = e.type === "peer-unavailable" ? "Partita " + P.code + " non trovata: il conduttore l'ha aperta? Riprovo…" : "Connessione in corso… (" + e.type + ")";
+      if (e.type === "peer-unavailable" && !P.roster.length && mode === "player") { notFound(); return; }
+      ui.status = e.type === "peer-unavailable" ? "Il conduttore della partita " + P.code + " sembra scollegato. Riprovo…" : "Connessione in corso… (" + e.type + ")";
       render(); retryJoin();
     });
   } else if (gpeer.open) connectHost();
   ui.status = "Mi collego alla partita " + P.code + "…"; render();
+  clearTimeout(ui.jt); ui.jt = setTimeout(() => { if (!ui.online && !P.roster.length && mode === "player") notFound(); }, 10000);
+}
+function notFound() {
+  // codice mai visto: probabilmente sbagliato, torna all'inizio con un messaggio
+  clearTimeout(gT); clearTimeout(ui.jt);
+  ui.joinErr = rnd(NOTFOUND).replace("%", P.code); ui.badCode = P.code; P.code = ""; saveP();
+  mode = "home"; LS.set(MODE_KEY, mode); history.replaceState(null, "", location.pathname);
+  try { gpeer && gpeer.destroy(); } catch {} gpeer = null; gconn = null; ui.online = false; render();
 }
 function retryJoin() { clearTimeout(gT); gT = setTimeout(() => { if (!ui.online && mode === "player") { if (gpeer && gpeer.destroyed) gpeer = null; joinRoom(); } }, 3000); }
 function connectHost() {
@@ -220,7 +233,8 @@ function home() {
   app.innerHTML = `
   <div class="hero"><img src="icon-192.png" alt=""><h1>Indovina chi…</h1><p class="sub">speciale Natale!</p><p>Il gioco del pranzo di Natale</p><svg class="scene" viewBox="0 0 400 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 60Q100 30 200 55T400 45V90H0Z" fill="#ffffff55"/><g fill="#1d5c3a"><path d="M40 70l18-44 18 44Z"/><path d="M46 52l12-30 12 30Z"/><path d="M330 72l20-50 20 50Z"/><path d="M337 52l13-32 13 32Z"/><path d="M300 76l13-30 13 30Z"/><path d="M80 76l11-26 11 26Z"/></g><g fill="#f2b705"><path d="M58 18l2 5 5 .5-4 3 1.5 5-4.5-3-4.5 3 1.5-5-4-3 5-.5Z"/><path d="M350 14l2 5 5 .5-4 3 1.5 5-4.5-3-4.5 3 1.5-5-4-3 5-.5Z"/></g><path d="M0 72Q120 56 220 70T400 64V90H0Z" fill="#fff"/></svg></div>
   <div class="panel stack"><h2>Entra in una partita</h2><p class="s">Scrivi il codice di 4 lettere che vedi sullo schermo del conduttore.</p>
-    <input id="jcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="Es. NATA" value="${esc(P.code)}" style="text-transform:uppercase;font-size:26px;letter-spacing:6px;text-align:center">
+    <input id="jcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="Es. NATA" value="${esc(ui.badCode || P.code)}" style="text-transform:uppercase;font-size:26px;letter-spacing:6px;text-align:center">
+    ${ui.joinErr ? `<div class="jerr rise" role="alert">${esc(ui.joinErr)}</div>` : ""}
     <button class="go wide" data-act="join">Entra</button></div>
   <div class="panel stack"><h2>Organizzi tu?</h2><p class="s">Prepara giocatori, foto e indizi, poi apri la partita su questo dispositivo: meglio un tablet o un telefono collegato alla TV.</p>
     <button class="red wide" data-act="host">${H.game && H.game.phase !== "end" ? "Torna alla partita che conduci (" + esc(H.code) + ")" : "Sono il conduttore"}</button></div>
@@ -333,7 +347,7 @@ function hostBoard() {
 
 function paddleView(id, note) {
   const p = pp(id); if (!p) return "";
-  return `<div class="paddle"><div class="disc rise">${face(p)}</div><div class="stick"></div><h2>${esc(p.n)}</h2><p>${note}</p>
+  return `<div class="paddle"><p class="hv">${ui.solo ? "La tua paletta" : "Hai votato"}</p><div class="disc rise">${face(p)}</div><div class="stick"></div><h2>${esc(p.n)}</h2><p>${note}</p>
     <button class="ghost" data-act="unpaddle" style="margin-top:14px">${pst && pst.phase === "vote" && !ui.solo ? "Cambia voto" : "Chiudi"}</button></div>`;
 }
 
@@ -368,7 +382,10 @@ function player() {
   if (s.phase === "pick") body += phraseCard(s.f, s.i, s.n) + `<div class="phrase center"><q class="m">Palette giù! Il conduttore sta per svelare.</q></div>`;
   if (s.phase === "reveal" && s.f) {
     const a = (s.ans || []).map(pp).filter(Boolean), mv = (s.votes || {})[P.me], ok = (s.ans || []).includes(mv);
-    body += phraseCard(s.f, s.i, s.n) + `<div class="winover" data-act="seen" data-i="${s.i}" ${ui.seen === s.i ? "hidden" : ""}>${winBlock(a, a.length > 1 ? "Le più votate" : "La più votata", `${!mv ? "Non hai votato." : ok ? "Hai votato con la maggioranza: un punto per te!" : "Questa volta non eri con la maggioranza."}`)}<button class="go" data-act="seen" data-i="${s.i}">Vedi i voti</button></div>` + tally(s.votes, P.roster, s.ans || []);
+    const byMe = P.roster.filter(p => (s.votes || {})[p.id] === P.me), tot = (s.recv || {})[P.me] || 0;
+    const mine = byMe.length ? (byMe.length === 1 ? "Ti ha votato " : `Ti hanno votato in ${byMe.length}: `) + `<b>${byMe.map(p => esc(p.n)).join(", ")}</b>.` : "Questa volta nessuno ti ha votato.";
+    const totTxt = `In tutta la partita hai ricevuto ${tot} vot${tot === 1 ? "o" : "i"}.`;
+    body += phraseCard(s.f, s.i, s.n) + `<div class="winover" data-act="seen" data-i="${s.i}" ${ui.seen === s.i ? "hidden" : ""}>${winBlock(a, a.length > 1 ? "Le più votate" : "La più votata", `${!mv ? "Non hai votato." : ok ? "Hai votato con la maggioranza: un punto per te!" : "Questa volta non eri con la maggioranza."}`)}<p class="myv">${mine}<br>${totTxt}</p><button class="go" data-act="seen" data-i="${s.i}">Vedi i voti</button></div>` + tally(s.votes, P.roster, s.ans || []) + `<div class="panel"><h2>I tuoi voti</h2><div class="row">${byMe.map(face).join("")}</div><p>${mine}</p><p class="s">${totTxt}</p></div>`;
   }
   if (s.phase === "end") { const t = topOf(s.scores || {}, P.roster); body += winBlock(t, t.length > 1 ? "Vincono la partita" : "Vince la partita", `${pts((s.scores || {})[t[0]?.id])}. Grazie per aver giocato!`); }
   body += `<div class="panel"><h2>Classifica · tu hai ${myScore} punt${myScore === 1 ? "o" : "i"}</h2>${scoreList(s.scores || {}, P.roster, P.me)}</div>`;
@@ -386,7 +403,7 @@ app.addEventListener("click", async e => {
     case "home": mode = "home"; LS.set(MODE_KEY, mode); closeRoom(); break;
     case "host": mode = "host"; LS.set(MODE_KEY, mode); if (H.game) { H.view = "board"; openRoom(); } break;
     case "install": if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; } break;
-    case "join": { const c = (document.getElementById("jcode").value || "").toUpperCase().replace(/[^A-Z]/g, ""); if (c.length !== 4) return; if (c !== P.code) { P.code = c; P.me = null; P.roster = []; } saveP(); mode = "player"; LS.set(MODE_KEY, mode); joinRoom(); break; }
+    case "join": { const c = (document.getElementById("jcode").value || "").toUpperCase().replace(/[^A-Z]/g, ""); if (c.length !== 4) { ui.joinErr = rnd(SHORT); ui.badCode = c; break; } ui.joinErr = ""; if (c !== P.code) { P.code = c; P.me = null; P.roster = []; } saveP(); mode = "player"; LS.set(MODE_KEY, mode); joinRoom(); break; }
     case "tab": H.tab = el.dataset.v; break;
     case "allon": case "alloff": H.ph.forEach(f => { if (H.cat === "Tutte" || f.c === H.cat) f.on = a === "allon"; }); break;
     case "addp": { const i = document.getElementById("newname"), n = i.value.trim(); if (!n) { i.focus(); return; } H.roster.push({ id: uid(), n, ...look() }); broadcast(true); break; }
