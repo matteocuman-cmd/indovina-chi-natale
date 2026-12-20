@@ -106,6 +106,11 @@ function openRoom() {
     render();
   });
 }
+function closeRoom() {
+  clearTimeout(retryT);
+  if (peer) { try { peer.destroy(); } catch {} peer = null; }
+  conns.clear(); ui.online = false; ui.status = "";
+}
 function onGuest(c, d) {
   if (!d || typeof d !== "object") return;
   if (d.type === "hello") { const me = hp(String(d.me)) ? String(d.me) : null; conns.set(c, me); c.send(stateFor(me, c)); render(); return; }
@@ -218,7 +223,7 @@ function home() {
     <input id="jcode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="Es. NATA" value="${esc(P.code)}" style="text-transform:uppercase;font-size:26px;letter-spacing:6px;text-align:center">
     <button class="go wide" data-act="join">Entra</button></div>
   <div class="panel stack"><h2>Organizzi tu?</h2><p class="s">Prepara giocatori, foto e indizi, poi apri la partita su questo dispositivo: meglio un tablet o un telefono collegato alla TV.</p>
-    <button class="red wide" data-act="host">Sono il conduttore</button></div>
+    <button class="red wide" data-act="host">${H.game && H.game.phase !== "end" ? "Torna alla partita che conduci (" + esc(H.code) + ")" : "Sono il conduttore"}</button></div>
   <div class="panel"><h2>Installala sul telefono</h2>
     ${deferredInstall ? `<button class="green wide" data-act="install" style="margin:8px 0">Installa l'app</button>` : ""}
     <p class="s">iPhone: in Safari tocca Condividi, poi «Aggiungi alla schermata Home». Android: in Chrome apri il menu ⋮ e scegli «Installa app» o «Aggiungi a schermata Home».</p></div>`;
@@ -315,7 +320,8 @@ function hostBoard() {
     const t = topOf(g.scores, H.roster);
     main = winBlock(t, t.length > 1 ? "Vincono la partita" : "Vince la partita", pts(g.scores[t[0]?.id])) + `<div class="row"><button class="go" data-act="restart">Nuova partita</button><button class="ghost" data-act="setup">Cambia giocatori o indizi</button></div>`;
   }
-  app.innerHTML = `<div class="board"><div>${main}</div>
+  app.innerHTML = `<div class="top"><button class="ghost small" data-act="home">Esci</button><b>Stai conducendo la partita ${esc(H.code)}</b><span></span></div>
+  <div class="board"><div>${main}</div>
     <div><div class="panel center"><p class="s" style="margin:0">Codice partita</p><div class="code">${esc(H.code)}</div><div class="qr">${qrSvg(link)}</div><p class="s" style="word-break:break-all">${esc(link)}</p>
       <p class="status"><span class="dot${ui.online ? " on" : ""}"></span>${esc(ui.status)} · ${on.size} telefoni collegati</p></div>
     <div class="panel"><h2>Classifica</h2>${scoreList(g.scores, H.roster)}</div>
@@ -377,7 +383,7 @@ app.addEventListener("click", async e => {
   if (el.dataset.act === "close" && e.target.closest("[data-stop]") && !e.target.closest("button[data-act=close]")) return;
   const a = el.dataset.act, id = el.dataset.id;
   switch (a) {
-    case "home": mode = "home"; LS.set(MODE_KEY, mode); break;
+    case "home": mode = "home"; LS.set(MODE_KEY, mode); closeRoom(); break;
     case "host": mode = "host"; LS.set(MODE_KEY, mode); if (H.game) { H.view = "board"; openRoom(); } break;
     case "install": if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; } break;
     case "join": { const c = (document.getElementById("jcode").value || "").toUpperCase().replace(/[^A-Z]/g, ""); if (c.length !== 4) return; if (c !== P.code) { P.code = c; P.me = null; P.roster = []; } saveP(); mode = "player"; LS.set(MODE_KEY, mode); joinRoom(); break; }
@@ -428,7 +434,7 @@ app.addEventListener("click", async e => {
     case "gosolo": ui.solo = true; ui.paddle = null; break;
     case "unsolo": ui.solo = false; ui.paddle = null; break;
     case "solo": ui.paddle = id; break;
-    case "leave": if (P.me) { P.me = null; saveP(); if (gconn && gconn.open) gconn.send({ type: "hello", me: null }); } else { mode = "home"; LS.set(MODE_KEY, mode); history.replaceState(null, "", location.pathname); } break;
+    case "leave": if (P.me) { P.me = null; saveP(); if (gconn && gconn.open) gconn.send({ type: "hello", me: null }); } else { mode = "home"; LS.set(MODE_KEY, mode); history.replaceState(null, "", location.pathname); clearTimeout(gT); try { gconn && gconn.close(); } catch {} try { gpeer && gpeer.destroy(); } catch {} gconn = null; gpeer = null; pst = null; ui.online = false; ui.solo = false; ui.paddle = null; } break;
   }
   if (mode === "host") saveH();
   render();
