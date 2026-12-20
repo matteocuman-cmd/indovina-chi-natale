@@ -150,7 +150,7 @@ function startGame(newRoom) {
   H.view = "board"; saveH(); openRoom(); broadcast(); keepAwake();
 }
 function nextRound() {
-  const g = H.game; g.i++; g.votes = {}; g.ans = [];
+  const g = H.game; g.i++; g.votes = {}; g.ans = []; ui.hpad = null;
   g.phase = g.i < g.deck.length ? "vote" : "end"; saveH(); broadcast(); keepAwake();
 }
 function raise() {
@@ -272,8 +272,8 @@ function hostSetup() {
   <div class="top"><button class="ghost small" data-act="home">Indietro</button><b>Prepara la partita</b>${H.game ? `<button class="go small" data-act="board">Torna al gioco</button>` : "<span></span>"}</div>
   <div class="chips tabs" role="tablist"><button class="chip" aria-pressed="${T === "g"}" data-act="tab" data-v="g">Giocatori (${H.roster.length})</button><button class="chip" aria-pressed="${T === "f"}" data-act="tab" data-v="f">Indizi (${on} attivi)</button></div>
   ${T === "g" ? `
-  <div class="panel"><h2>Giocatori</h2><p class="s">Aggiungi tutti quelli che saranno a tavola, anche chi non ha il telefono: per loro inserirai il voto tu. Per i bambini piccoli tocca «Vota» e passa a «Non vota»: possono ricevere voti ma non votano e non vanno in classifica. Le foto restano su questo dispositivo e vengono mandate solo ai telefoni della partita.</p>
-    <div class="list">${H.roster.map(p => `<div class="prow">${face(p)}<input data-name="${esc(p.id)}" value="${esc(p.n)}" aria-label="Nome"><div class="row"><label class="btn green small up">Foto<input type="file" accept="image/*" data-photo="${esc(p.id)}"></label><button class="chip small" aria-pressed="${!p.nv}" data-act="nv" data-id="${esc(p.id)}">${p.nv ? "Non vota" : "Vota"}</button><button class="x small" data-act="delp" data-id="${esc(p.id)}" aria-label="Rimuovi">Togli</button></div></div>`).join("") || `<p class="s">Ancora nessuno.</p>`}</div>
+  <div class="panel"><h2>Giocatori</h2><p class="s">Aggiungi tutti quelli che saranno a tavola, anche chi non ha il telefono: per loro inserirai il voto tu. Tocca «Sono io» sulla tua faccia se giochi anche tu mentre conduci. Per i bambini piccoli tocca «Vota» e passa a «Non vota»: possono ricevere voti ma non votano e non vanno in classifica. Le foto restano su questo dispositivo e vengono mandate solo ai telefoni della partita.</p>
+    <div class="list">${H.roster.map(p => `<div class="prow">${face(p)}<input data-name="${esc(p.id)}" value="${esc(p.n)}" aria-label="Nome"><div class="row"><label class="btn green small up">Foto<input type="file" accept="image/*" data-photo="${esc(p.id)}"></label><button class="chip small" aria-pressed="${H.me === p.id}" data-act="hostme" data-id="${H.me === p.id ? "" : esc(p.id)}">${H.me === p.id ? "Sono io ✓" : "Sono io"}</button><button class="chip small" aria-pressed="${!p.nv}" data-act="nv" data-id="${esc(p.id)}">${p.nv ? "Non vota" : "Vota"}</button><button class="x small" data-act="delp" data-id="${esc(p.id)}" aria-label="Rimuovi">Togli</button></div></div>`).join("") || `<p class="s">Ancora nessuno.</p>`}</div>
     <div class="row" style="margin-top:12px"><input id="newname" placeholder="Nome, es. Nonna Rosa" style="flex:1 1 200px"><button class="red" data-act="addp">Aggiungi</button></div></div>` : `
   <div class="panel"><h2>Indizi</h2><p class="s">Qui puoi aggiungere, correggere ed eliminare gli indizi anche quando l'app è già pronta, e pure durante la partita. A ogni indizio puoi abbinare un'immagine: comparirà sullo schermo del conduttore e su tutti i telefoni. Non c'è una risposta giusta: prende un punto chi vota la persona più votata.</p>
     <div class="addbox"><h3>Aggiungi un indizio</h3>
@@ -317,16 +317,19 @@ function phraseCard(f, i, n) {
 }
 
 function hostBoard() {
-  const g = H.game, f = curPh(), on = onlineIds();
+  const g = H.game, f = curPh(), on = onlineIds(), hme = hp(H.me) && !hp(H.me).nv ? hp(H.me) : null;
   const link = location.href.split(/[?#]/)[0] + "?c=" + H.code;
   let main = "";
   if (g.phase === "lobby") main = `<div class="phrase"><small>Si entra così</small><q class="m">Apri il link o inquadra il codice, poi tocca la tua faccia.</q></div>
     <div class="voters">${H.roster.map(p => `<div class="voter${on.has(p.id) ? " ok" : ""}">${face(p)}${esc(p.n)}<span class="st"><span class="dot${on.has(p.id) ? " on" : ""}"></span>${p.nv ? "non vota" : on.has(p.id) ? "collegato" : "senza telefono?"}</span></div>`).join("")}</div>
     <p class="note">Chi non ha il telefono gioca con la paletta di carta: durante il voto tocca il suo nome e inserisci tu la faccia che alza.</p>
+    <div class="panel" style="margin-top:14px"><h2>Giochi anche tu?</h2>${hme ? `<p>Giochi come <b>${esc(hme.n)}</b>: voterai da questo schermo con la tua paletta.</p><button class="ghost small" style="color:var(--red)" data-act="hostme" data-id="">Non gioco, conduco soltanto</button>` : `<p class="s">Tocca la tua faccia: voterai da questo schermo e entrerai in classifica.</p><div class="faces">${H.roster.filter(p => !p.nv).map(p => `<button class="face" data-act="hostme" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}</button>`).join("")}</div>`}</div>
     <div class="row" style="margin-top:14px"><button class="go" data-act="next">Primo indizio</button></div>`;
-  if (g.phase === "vote") main = phraseCard(f, g.i, g.deck.length) + `
+  if (g.phase === "vote") main = phraseCard(f, g.i, g.deck.length) + (hme ? `<div class="panel"><h2>Il tuo voto, ${esc(hme.n)}</h2><p class="s">${g.votes[hme.id] ? "Hai votato. Puoi cambiare finché non si alzano le palette." : "Tocca la faccia: diventerà la tua paletta."}</p>
+    <div class="faces">${H.roster.map(p => `<button class="face" aria-pressed="${g.votes[hme.id] === p.id}" data-act="hostvote" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}</button>`).join("")}</div>
+    ${g.votes[hme.id] ? `<button class="green small" style="margin-top:10px" data-act="hostpad">Mostra la mia paletta</button>` : ""}</div>` : "") + `
     <div class="row" style="justify-content:space-between"><b>Hanno votato ${Object.keys(g.votes).length} su ${H.roster.filter(p => !p.nv).length}</b><button class="go" data-act="raise" ${Object.keys(g.votes).length ? "" : "disabled"}>Tre, due, uno… palette su!</button></div>
-    <div class="voters">${H.roster.filter(p => !p.nv).map(p => `<button class="voter${g.votes[p.id] ? " ok" : ""}" data-act="manual" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}<span class="st"><span class="dot${on.has(p.id) ? " on" : ""}"></span>${g.votes[p.id] ? "ha votato" : on.has(p.id) ? "sta pensando" : "tocca per votare"}</span></button>`).join("")}</div>`;
+    <div class="voters">${H.roster.filter(p => !p.nv).map(p => `<button class="voter${g.votes[p.id] ? " ok" : ""}" data-act="manual" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}${hme && hme.id === p.id ? " (tu)" : ""}<span class="st"><span class="dot${on.has(p.id) ? " on" : ""}"></span>${g.votes[p.id] ? "ha votato" : on.has(p.id) ? "sta pensando" : "tocca per votare"}</span></button>`).join("")}</div>`;
   if (g.phase === "pick") main = phraseCard(f, g.i, g.deck.length) + `<div class="panel"><h2>Chi era davvero?</h2><p class="s">Tocca la persona giusta per svelarla a tutti.</p>
     <div class="faces">${H.roster.map(p => `<button class="face" data-act="pick" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}</button>`).join("")}</div></div>`;
   if (g.phase === "reveal") {
@@ -334,6 +337,7 @@ function hostBoard() {
     Object.values(g.votes).forEach(v => cnt[v] = (cnt[v] || 0) + 1);
     const right = H.roster.filter(p => g.ans.includes(g.votes[p.id]));
     main = phraseCard(f, g.i, g.deck.length) + winBlock(a, a.length > 1 ? "Le più votate, a pari merito" : "La più votata", `${a.length ? cnt[a[0].id] + (cnt[a[0].id] === 1 ? " voto" : " voti") + ". " : ""}${right.length ? "Un punto a " + right.map(p => esc(p.n)).join(", ") : ""}`) + `
+    ${hme ? `<p class="myv">${!g.votes[hme.id] ? "Non hai votato." : g.ans.includes(g.votes[hme.id]) ? "Hai votato con la maggioranza: un punto per te!" : "Questa volta non eri con la maggioranza."} ${(() => { const by = H.roster.filter(p => g.votes[p.id] === hme.id); return by.length ? (by.length === 1 ? "Ti ha votato " : "Ti hanno votato in " + by.length + ": ") + by.map(p => esc(p.n)).join(", ") + "." : "Nessuno ti ha votato."; })()}</p>` : ""}
     ${tally(g.votes, H.roster, g.ans)}
     <p class="note">Chi ha votato chi:</p>
     <div class="voters">${H.roster.filter(p => g.votes[p.id]).map(p => `<div class="voter${g.ans.includes(g.votes[p.id]) ? " ok" : ""}">${face(hp(g.votes[p.id]))}<span class="st">da ${esc(p.n)}</span></div>`).join("")}</div>
@@ -348,8 +352,9 @@ function hostBoard() {
   <div class="board"><div>${main}</div>
     <div><div class="panel center"><p class="s" style="margin:0">Codice partita</p><div class="code">${esc(H.code)}</div><div class="qr">${qrSvg(link)}</div><p class="s" style="word-break:break-all">${esc(link)}</p>
       <p class="status"><span class="dot${ui.online ? " on" : ""}"></span>${esc(ui.status)} · ${on.size} telefoni collegati</p></div>
-    <div class="panel"><h2>Classifica</h2>${scoreList(g.scores, H.roster)}</div>
+    <div class="panel"><h2>Classifica</h2>${scoreList(g.scores, H.roster, hme && hme.id)}</div>
     <div class="row"><button class="ghost small" data-act="setup">Giocatori e indizi</button>${g.phase !== "end" ? `<button class="ghost small" data-act="endgame">Termina partita</button>` : ""}</div></div></div>
+    ${ui.hpad && hp(ui.hpad) && g.phase === "vote" ? `<div class="paddle"><p class="hv">Hai votato</p><div class="disc rise">${face(hp(ui.hpad))}</div><div class="stick"></div><h2>${esc(hp(ui.hpad).n)}</h2><p>Al «tre» alza il telefono!</p><button class="ghost" data-act="hostunpad" style="margin-top:14px">Torna al tabellone</button></div>` : ""}
     ${ui.modal ? `<div class="modal" data-act="close"><div class="panel" data-stop="1"><h2>Voto di ${esc(hp(ui.modal)?.n)}</h2><p class="s">Tocca la faccia sulla sua paletta.</p>
       <div class="faces">${H.roster.map(p => `<button class="face${g.votes[ui.modal] === p.id ? "" : ""}" aria-pressed="${g.votes[ui.modal] === p.id}" data-act="mv" data-id="${esc(p.id)}">${face(p)}${esc(p.n)}</button>`).join("")}</div>
       <div class="row" style="margin-top:12px"><button class="ghost small" style="color:var(--ink)" data-act="close">Chiudi</button>${g.votes[ui.modal] ? `<button class="x small" data-act="unvote">Togli il voto</button>` : ""}</div></div></div>` : ""}`;
@@ -417,6 +422,10 @@ app.addEventListener("click", async e => {
     case "tab": H.tab = el.dataset.v; break;
     case "allon": case "alloff": H.ph.forEach(f => { if (H.cat === "Tutte" || f.c === H.cat) f.on = a === "allon"; }); break;
     case "addp": { const i = document.getElementById("newname"), n = i.value.trim(); if (!n) { i.focus(); return; } H.roster.push({ id: uid(), n, ...look() }); broadcast(true); break; }
+    case "hostme": H.me = id || null; break;
+    case "hostvote": if (H.game && H.game.phase === "vote" && hp(H.me)) { H.game.votes[H.me] = id; ui.hpad = id; broadcast(); } break;
+    case "hostpad": ui.hpad = H.game.votes[H.me]; break;
+    case "hostunpad": ui.hpad = null; break;
     case "nv": { const p = hp(id); if (p) p.nv = p.nv ? 0 : 1; broadcast(true); break; }
     case "cat": H.cat = el.dataset.v; ui.del = null; break;
     case "delp": H.roster = H.roster.filter(p => p.id !== id); H.ph.forEach(f => { if (f.a === id) f.a = null; }); broadcast(true); break;
